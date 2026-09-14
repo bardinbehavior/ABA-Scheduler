@@ -1,19 +1,563 @@
 <!DOCTYPE html>
 <html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>ABA Intelligent Scheduler Workspace</title>
-    <!-- Tailwind CSS Engine Play CDN -->
-    <script src="https://cdn.tailwindcss.com"></script>
-    <!-- React & React DOM Core Dependencies -->
-    <script src="https://unpkg.com/react@18/umd/react.development.js" crossorigin></script>
-    <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js" crossorigin></script>
-    <!-- Babel Compiler for In-Browser JSX Compilation -->
-    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
-  </head>
-  <body class="bg-slate-950 text-slate-100 antialiased font-sans m-0 p-0">
-    <div id="root"></div>
-    <script type="text/babel" src="app.jsx"></script>
-  </body>
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>RBT–Client Scheduler</title>
+<style>
+  :root{
+    --bg:#fafaf9; --card:#ffffff; --ink:#292524; --muted:#78716c; --faint:#a8a29e;
+    --border:#e7e5e4; --teal:#0f766e; --teal-dark:#0f5f59; --teal-bg:#f0fdfa; --teal-border:#99f6e4;
+    --amber-bg:#fffbeb; --amber-border:#fcd34d; --amber-strong:#b45309;
+    --rose-bg:#fff1f2; --rose-border:#fda4af; --rose-strong:#be123c;
+    --stone-dark:#292524;
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; background: var(--bg); color: var(--ink); }
+  .page { max-width: 1080px; margin: 0 auto; padding: 20px 16px 60px; }
+  h1 { font-size: 20px; font-weight: 600; margin: 0; color: #1c1917; }
+  .subtitle { font-size: 13px; color: var(--muted); margin: 4px 0 0; }
+  .header-row { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; margin-bottom: 14px; flex-wrap: wrap; }
+  .header-actions { display:flex; flex-direction:column; align-items:flex-end; gap:6px; }
+  .save-status { font-size:11px; color: var(--faint); }
+  .btn-row { display:flex; gap:8px; }
+  .mini-btn { font-size:11px; padding:4px 8px; border-radius:6px; border:1px solid var(--border); background:#fff; color:#57534e; cursor:pointer; }
+  .mini-btn:hover { background:#f5f5f4; }
+  .banner { border-radius:10px; padding:10px 12px; font-size:13px; margin-bottom:14px; }
+  .banner.amber { background: var(--amber-bg); border:1px solid var(--amber-border); color:#92400e; }
+  .banner.rose { background: var(--rose-bg); border:1px solid var(--rose-border); color: var(--rose-strong); }
+  .tab-row { display:flex; gap:8px; margin-bottom: 14px; flex-wrap: wrap; align-items: center; }
+  .main-tabs { margin-bottom: 18px; }
+  .pill { font-size:13px; font-weight:500; padding:8px 14px; border-radius:10px; border:1px solid var(--border); background:#fff; color:#57534e; cursor:pointer; }
+  .pill.active-teal { background: var(--teal); border-color: var(--teal); color:#fff; }
+  .pill.active-dark { background:#292524; border-color:#292524; color:#fff; }
+  .pill.outline { background:#fff; }
+  .spacer { flex:1; }
+  .hint { font-size:12px; color: var(--faint); margin: 0 0 10px; }
+  .hint.push-right { margin-left:auto; text-align:right; max-width:280px; }
+  .summary-row { display:flex; gap:16px; font-size:13px; color: var(--muted); margin-bottom: 10px; flex-wrap:wrap; }
+  .stack { display:flex; flex-direction:column; gap:8px; }
+  .card { border:1px solid var(--border); border-radius:10px; background:#fff; }
+  .card-row { display:flex; align-items:center; gap:8px; padding:10px 12px; }
+  .card-expand { padding: 2px 12px 12px; border-top:1px solid #f5f5f4; overflow-x:auto; }
+  .icon-btn { border:none; background:none; cursor:pointer; color:#a8a29e; font-size:15px; padding:2px 4px; line-height:1; }
+  .icon-btn:hover { color:#57534e; }
+  .icon-btn.danger:hover { color: var(--rose-strong); }
+  .name-input { flex:1; min-width:60px; font-size:14px; font-weight:500; border:none; border-bottom:1px solid transparent; background:transparent; padding:2px 0; outline:none; color:#292524; }
+  .name-input:focus { border-bottom-color:#d6d3d1; }
+  .num-input { width:44px; border:1px solid var(--border); border-radius:6px; padding:2px 4px; text-align:center; font-size:12px; }
+  .sessions-field { display:flex; align-items:center; gap:4px; font-size:12px; color: var(--muted); white-space:nowrap; }
+  .muted-xs { font-size:11px; color: var(--faint); white-space:nowrap; }
+  .avail-row { display:grid; grid-template-columns: 84px repeat(5, 42px); align-items:center; margin-bottom:4px; }
+  .avail-header .avail-day-label { font-size:11px; font-weight:600; color: var(--muted); text-align:center; }
+  .avail-row-label { font-size:11px; color: var(--muted); padding-right:8px; white-space:nowrap; }
+  .avail-cell { width:36px; height:28px; margin:0 auto; border-radius:6px; border:1px solid var(--border); background:#f5f5f4; cursor:pointer; }
+  .avail-cell.on { background: var(--teal); border-color: var(--teal-dark); }
+  .avail-actions { display:flex; gap:12px; margin-top:4px; }
+  .link-btn { font-size:11px; background:none; border:none; cursor:pointer; color: var(--muted); padding:0; text-decoration:none; }
+  .link-btn.teal { color: var(--teal); }
+  .link-btn:hover { text-decoration:underline; }
+  .table-wrap { overflow-x:auto; background:#fff; border:1px solid var(--border); border-radius:10px; }
+  table.board-table, table.simple-table { border-collapse:collapse; width:100%; font-size:11px; }
+  table.simple-table { font-size:13px; }
+  .board-table th, .board-table td { padding: 4px 5px; text-align:center; border-bottom:1px solid #f5f5f4; white-space:nowrap; }
+  .board-table thead th { border-bottom:1px solid var(--border); color:#57534e; font-weight:500; }
+  .board-table thead tr:last-child th { color: var(--faint); font-weight:400; }
+  .simple-table th, .simple-table td { padding:7px 12px; text-align:left; border-bottom:1px solid #f5f5f4; }
+  .simple-table thead th { font-size:11px; color: var(--muted); border-bottom:1px solid var(--border); }
+  .sticky-col { position:sticky; left:0; background:#fff; text-align:left !important; font-weight:500; color:#44403c; border-right:1px solid var(--border); z-index:1; }
+  thead .sticky-col { background: var(--bg); }
+  .dim { color: var(--faint); }
+  .off-tag { font-size:10px; color: var(--faint); font-style:italic; }
+  .cell-select { font-size:11px; border-radius:6px; border:1px solid var(--border); padding:2px 3px; max-width:110px; background:#fff; color: var(--faint); }
+  .cell-select.filled { background: var(--teal-bg); border-color: var(--teal-border); color:#115e59; }
+  .cell-select.warn { background: var(--amber-bg); border-color: var(--amber-border); color:#92400e; }
+  .amber-strong { color: var(--amber-strong); font-weight:600; }
+  .teal-strong { color: var(--teal-dark); font-weight:600; }
+  .rose-strong { color: var(--rose-strong); }
+  .strong { font-weight:500; color:#292524; }
+  .muted { color: var(--muted); }
+  .form-card { padding:16px; display:flex; flex-direction:column; gap:12px; margin-bottom:16px; }
+  .field-label { font-size:11px; color: var(--muted); display:block; margin-bottom:4px; }
+  .field-input { width:100%; border:1px solid var(--border); border-radius:6px; padding:7px 8px; font-size:13px; }
+  .field-input.narrow { width:80px; }
+  .two-col { display:flex; gap:10px; }
+  .two-col > div { flex:1; }
+  .error-text { font-size:12px; color: var(--rose-strong); }
+  .btn-dark { align-self:flex-start; background:#1c1917; color:#fff; border:none; border-radius:8px; padding:8px 14px; font-size:13px; cursor:pointer; }
+  .row-card { display:flex; align-items:center; gap:10px; padding:10px 12px; }
+  .off-icon { font-size:15px; color: var(--faint); }
+  .grow { flex:1; min-width:0; }
+  .controls-card { display:flex; align-items:flex-end; gap:16px; padding:12px; margin-bottom:16px; flex-wrap:wrap; }
+  .week-block { margin-bottom:24px; }
+  .week-title { font-size:13px; font-weight:500; color:#44403c; margin-bottom:8px; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+const DAYS = ["Mon","Tue","Wed","Thu","Fri"];
+const BLOCKS = [
+  { id: "b1", label: "8:30–11:30" },
+  { id: "b2", label: "12:00–3:00" },
+  { id: "b3", label: "3:00–6:00" },
+];
+const ALL_SLOTS = DAYS.flatMap((_, dIdx) => BLOCKS.map((b) => `${dIdx}_${b.id}`));
+const STORAGE_KEY = "aba-scheduler-state-v3";
+
+function esc(s) {
+  return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));
+}
+function fullAvailability() { const a = {}; ALL_SLOTS.forEach((s) => (a[s] = true)); return a; }
+function makeDefaultRbts() { return Array.from({ length: 13 }, (_, i) => ({ id: `r${i+1}`, name: `RBT ${i+1}`, avail: fullAvailability() })); }
+function makeDefaultClients() { return Array.from({ length: 20 }, (_, i) => ({ id: `c${i+1}`, name: `Client ${i+1}`, sessionsNeeded: 3, avail: fullAvailability() })); }
+function countAvail(avail) { return ALL_SLOTS.filter((s) => avail[s]).length; }
+function slotLabel(slot) { const [dIdx, bId] = slot.split("_"); const block = BLOCKS.find((b) => b.id === bId); return `${DAYS[Number(dIdx)]} ${block.label}`; }
+
+function todayISO() { return toISO(new Date()); }
+function parseISO(dateStr) { const [y, m, d] = dateStr.split("-").map(Number); return new Date(y, m - 1, d); }
+function toISO(date) { const y = date.getFullYear(); const m = String(date.getMonth()+1).padStart(2,"0"); const d = String(date.getDate()).padStart(2,"0"); return `${y}-${m}-${d}`; }
+function addDays(dateStr, n) { const d = parseISO(dateStr); d.setDate(d.getDate()+n); return toISO(d); }
+function mondayOf(dateStr) { const d = parseISO(dateStr); const dow = d.getDay(); const diff = dow===0?-6:1-dow; d.setDate(d.getDate()+diff); return toISO(d); }
+function formatShort(dateStr) { const d = parseISO(dateStr); return d.toLocaleDateString(undefined,{weekday:"short",month:"numeric",day:"numeric"}); }
+function formatWeekLabel(dateStr) { const d = parseISO(dateStr); return `Week of ${d.toLocaleDateString(undefined,{month:"short",day:"numeric"})}`; }
+
+function isOff(exceptions, kind, personId, date, blockId) {
+  return exceptions.some((e) => e.kind===kind && e.personId===personId && e.date===date && (e.block==="all" || e.block===blockId));
+}
+function effectiveClient(recurringAssignments, overrides, date, dayIdx, blockId, rbtId) {
+  const key = `${date}_${blockId}_${rbtId}`;
+  if (Object.prototype.hasOwnProperty.call(overrides, key)) return overrides[key] || "";
+  return recurringAssignments[`${dayIdx}_${blockId}`]?.[rbtId] || "";
+}
+
+let state = {
+  rbts: makeDefaultRbts(),
+  clients: makeDefaultClients(),
+  recurringAssignments: {},
+  overrides: {},
+  exceptions: [],
+  weekStart: mondayOf(todayISO()),
+  weeksToShow: 2,
+  tab: "setup",
+  setupView: "rbts",
+  scheduleView: "board",
+  expandedR: {},
+  expandedC: {},
+  saveStatus: "idle",
+  importError: "",
+  toff: { person: "", date: todayISO(), block: "all", note: "", error: "" },
+};
+
+function availabilityGridHtml(kind, personId, avail) {
+  let rows = "";
+  BLOCKS.forEach((b) => {
+    let cells = "";
+    for (let dIdx=0; dIdx<5; dIdx++) {
+      const slot = `${dIdx}_${b.id}`;
+      const on = !!avail[slot];
+      cells += `<button type="button" class="avail-cell ${on?"on":""}" onclick="toggleSlot('${kind}','${personId}','${slot}')" aria-label="${DAYS[dIdx]} ${b.label}"></button>`;
+    }
+    rows += `<div class="avail-row"><div class="avail-row-label">${b.label}</div>${cells}</div>`;
+  });
+  return `
+    <div>
+      <div class="avail-row avail-header"><div></div>${DAYS.map((d)=>`<div class="avail-day-label">${d}</div>`).join("")}</div>
+      ${rows}
+      <div class="avail-actions">
+        <button type="button" class="link-btn teal" onclick="setAllAvail('${kind}','${personId}',true)">Mark all available</button>
+        <button type="button" class="link-btn" onclick="setAllAvail('${kind}','${personId}',false)">Clear all</button>
+      </div>
+    </div>`;
+}
+
+function personCardHtml(person, kind) {
+  const expandedMap = kind==="rbt" ? state.expandedR : state.expandedC;
+  const expanded = !!expandedMap[person.id];
+  const availCount = countAvail(person.avail);
+  return `
+    <div class="card">
+      <div class="card-row">
+        <button class="icon-btn" onclick="toggleExpand('${kind}','${person.id}')" aria-label="Expand">${expanded?"▾":"▸"}</button>
+        <input class="name-input" value="${esc(person.name)}" onchange="renameElem('${kind}','${person.id}', this.value)" />
+        ${kind==="client" ? `<span class="sessions-field"><span>sessions/wk</span><input type="number" min="1" max="15" value="${person.sessionsNeeded}" onchange="setSessions('${person.id}', this.value)" class="num-input"/></span>` : ""}
+        <span class="muted-xs">${availCount}/15 open</span>
+        <button class="icon-btn danger" onclick="removePerson('${kind}','${person.id}')" aria-label="Remove">✕</button>
+      </div>
+      ${expanded ? `<div class="card-expand">${availabilityGridHtml(kind, person.id, person.avail)}</div>` : ""}
+    </div>`;
+}
+
+function setupTabHtml() {
+  const totalSessionsNeeded = state.clients.reduce((s,c)=>s+c.sessionsNeeded,0);
+  const list = state.setupView==="rbts" ? state.rbts : state.clients;
+  return `
+    <div class="summary-row">
+      <span>${state.rbts.length} RBTs</span>
+      <span>${state.clients.length} clients, ${totalSessionsNeeded} sessions/wk requested</span>
+    </div>
+    <div class="tab-row">
+      <button class="pill ${state.setupView==="rbts"?"active-dark":""}" onclick="setSetupView('rbts')">RBTs (${state.rbts.length})</button>
+      <button class="pill ${state.setupView==="clients"?"active-dark":""}" onclick="setSetupView('clients')">Clients (${state.clients.length})</button>
+      <div class="spacer"></div>
+      <button class="pill outline" onclick="${state.setupView==="rbts"?"addRbt()":"addClient()"}">+ Add ${state.setupView==="rbts"?"RBT":"client"}</button>
+    </div>
+    <p class="hint">Everyone starts fully available on their usual weekly pattern. One-off days off or absences go in the Time off tab — this is just the recurring weekly template.</p>
+    <div class="stack">${list.map((p)=>personCardHtml(p, state.setupView==="rbts"?"rbt":"client")).join("")}</div>
+  `;
+}
+
+function recurringTabHtml() {
+  const headerDays = DAYS.map((d)=>`<th colspan="${BLOCKS.length}">${d}</th>`).join("");
+  const subHeader = DAYS.map(()=>BLOCKS.map((b)=>`<th class="muted">${b.label}</th>`).join("")).join("");
+  const rows = state.rbts.map((r) => {
+    const cells = ALL_SLOTS.map((slot) => {
+      const available = r.avail[slot];
+      const currentClientId = state.recurringAssignments[slot]?.[r.id] || "";
+      if (!available) return `<td class="dim">—</td>`;
+      const usedElsewhere = Object.values(state.recurringAssignments[slot] || {});
+      const options = state.clients.filter((c) => c.avail[slot] && (c.id===currentClientId || !usedElsewhere.includes(c.id)));
+      const optHtml = `<option value="">open</option>` + options.map((c)=>`<option value="${c.id}" ${c.id===currentClientId?"selected":""}>${esc(c.name)}</option>`).join("");
+      return `<td><select class="cell-select ${currentClientId?"filled":""}" onchange="setRecurring('${slot}','${r.id}', this.value)">${optHtml}</select></td>`;
+    }).join("");
+    return `<tr><td class="sticky-col">${esc(r.name)}</td>${cells}</tr>`;
+  }).join("");
+  return `
+    <p class="hint">This is the default weekly pattern. The Schedule tab repeats it across future weeks — pick who covers each slot here once, then handle exceptions per date in Time off or directly on a given week.</p>
+    <div class="table-wrap">
+      <table class="board-table">
+        <thead><tr><th class="sticky-col"></th>${headerDays}</tr><tr><th class="sticky-col"></th>${subHeader}</tr></thead>
+        <tbody>${rows}</tbody>
+      </table>
+    </div>`;
+}
+
+function personName(kind, id) {
+  const list = kind==="rbt" ? state.rbts : state.clients;
+  const p = list.find((x)=>x.id===id);
+  return p ? p.name : "(removed)";
+}
+function blockLabel(blockId) {
+  if (blockId==="all") return "All day";
+  const b = BLOCKS.find((x)=>x.id===blockId);
+  return b ? b.label : blockId;
+}
+
+function timeoffTabHtml() {
+  const personOptions = `<option value="">Select a person…</option>` +
+    `<optgroup label="RBTs">${state.rbts.map((r)=>`<option value="rbt:${r.id}" ${state.toff.person==="rbt:"+r.id?"selected":""}>${esc(r.name)}</option>`).join("")}</optgroup>` +
+    `<optgroup label="Clients">${state.clients.map((c)=>`<option value="client:${c.id}" ${state.toff.person==="client:"+c.id?"selected":""}>${esc(c.name)}</option>`).join("")}</optgroup>`;
+  const blockOptions = `<option value="all" ${state.toff.block==="all"?"selected":""}>All day</option>` +
+    BLOCKS.map((b)=>`<option value="${b.id}" ${state.toff.block===b.id?"selected":""}>${b.label}</option>`).join("");
+  const list = [...state.exceptions].sort((a,b)=>a.date.localeCompare(b.date)).map((e) => `
+      <div class="card row-card">
+        <span class="off-icon">🗓</span>
+        <div class="grow">
+          <div class="strong">${esc(personName(e.kind,e.personId))} <span class="muted">(${e.kind==="rbt"?"RBT":"client"})</span></div>
+          <div class="muted-xs">${formatShort(e.date)} · ${blockLabel(e.block)}${e.note?" · "+esc(e.note):""}</div>
+        </div>
+        <button class="icon-btn danger" onclick="removeException('${e.id}')">✕</button>
+      </div>`).join("") || `<p class="hint">No days off or absences on file yet.</p>`;
+
+  return `
+    <div class="card form-card">
+      <div>
+        <label class="field-label">Who's out</label>
+        <select class="field-input" onchange="setToffField('person', this.value)">${personOptions}</select>
+      </div>
+      <div class="two-col">
+        <div>
+          <label class="field-label">Date</label>
+          <input type="date" class="field-input" value="${state.toff.date}" onchange="setToffField('date', this.value)"/>
+        </div>
+        <div>
+          <label class="field-label">Scope</label>
+          <select class="field-input" onchange="setToffField('block', this.value)">${blockOptions}</select>
+        </div>
+      </div>
+      <div>
+        <label class="field-label">Note (optional)</label>
+        <input type="text" class="field-input" value="${esc(state.toff.note)}" onchange="setToffField('note', this.value)" placeholder="e.g. PTO, doctor's appointment"/>
+      </div>
+      ${state.toff.error ? `<div class="error-text">${esc(state.toff.error)}</div>` : ""}
+      <button class="btn-dark" onclick="addException()">+ Add time off</button>
+    </div>
+    <div class="stack">${list}</div>
+  `;
+}
+
+function buildWeeks() {
+  return Array.from({length: state.weeksToShow}, (_, i) => {
+    const monday = addDays(state.weekStart, i*7);
+    const dates = [0,1,2,3,4].map((d)=>addDays(monday,d));
+    return {monday, dates};
+  });
+}
+
+function weekBoardHtml(w) {
+  const headerDates = w.dates.map((date)=>`<th colspan="${BLOCKS.length}">${formatShort(date)}</th>`).join("");
+  const subHeader = w.dates.map(()=>BLOCKS.map((b)=>`<th class="muted">${b.label}</th>`).join("")).join("");
+  const rows = state.rbts.map((r) => {
+    let cells = "";
+    w.dates.forEach((date, dayIdx) => {
+      BLOCKS.forEach((b) => {
+        const daySlotKey = `${dayIdx}_${b.id}`;
+        const rbtOff = isOff(state.exceptions, "rbt", r.id, date, b.id);
+        if (!r.avail[daySlotKey] || rbtOff) {
+          cells += `<td>${rbtOff ? '<span class="off-tag">off</span>' : '<span class="dim">—</span>'}</td>`;
+          return;
+        }
+        const currentClientId = effectiveClient(state.recurringAssignments, state.overrides, date, dayIdx, b.id, r.id);
+        const clientAbsent = currentClientId && isOff(state.exceptions, "client", currentClientId, date, b.id);
+        const options = state.clients.filter((c) => {
+          if (!c.avail[daySlotKey]) return false;
+          if (c.id !== currentClientId && isOff(state.exceptions, "client", c.id, date, b.id)) return false;
+          if (c.id === currentClientId) return true;
+          const bookedElsewhere = state.rbts.some((rr) => rr.id!==r.id && effectiveClient(state.recurringAssignments, state.overrides, date, dayIdx, b.id, rr.id) === c.id);
+          return !bookedElsewhere;
+        });
+        const optHtml = `<option value="">open</option><option value="__reset__">↺ use recurring</option>` +
+          options.map((c)=>`<option value="${c.id}" ${c.id===currentClientId?"selected":""}>${esc(c.name)}${clientAbsent && c.id===currentClientId?" (absent)":""}</option>`).join("");
+        cells += `<td><select class="cell-select ${currentClientId ? (clientAbsent?"warn":"filled") : ""}" onchange="handleAssign('${date}',${dayIdx},'${b.id}','${r.id}', this.value)">${optHtml}</select></td>`;
+      });
+    });
+    return `<tr><td class="sticky-col">${esc(r.name)}</td>${cells}</tr>`;
+  }).join("");
+  return `
+    <div class="table-wrap">
+      <table class="board-table">
+        <thead><tr><th class="sticky-col"></th>${headerDates}</tr><tr><th class="sticky-col"></th>${subHeader}</tr></thead>
+        <tbody>${rows}</tbody>
+      </table>
+    </div>`;
+}
+
+function clientsSummaryHtml(weeks) {
+  const headerCols = weeks.map((w)=>`<th>${formatWeekLabel(w.monday)}</th>`).join("");
+  const rows = state.clients.map((c) => {
+    const cells = weeks.map((w) => {
+      let placed = 0;
+      w.dates.forEach((date,i)=>{
+        BLOCKS.forEach((b)=>{
+          state.rbts.forEach((r)=>{
+            if (effectiveClient(state.recurringAssignments, state.overrides, date, i, b.id, r.id) === c.id) placed++;
+          });
+        });
+      });
+      const short = c.sessionsNeeded - placed;
+      return `<td><span class="${short>0?"amber-strong":"teal-strong"}">${placed}/${c.sessionsNeeded}</span></td>`;
+    }).join("");
+    return `<tr><td class="strong">${esc(c.name)}</td>${cells}</tr>`;
+  }).join("");
+  return `<div class="table-wrap"><table class="simple-table"><thead><tr><th>Client</th>${headerCols}</tr></thead><tbody>${rows}</tbody></table></div>`;
+}
+
+function idleSummaryHtml(weeks) {
+  const rowsData = state.rbts.map((r) => {
+    let totalAvail=0, used=0; const offSeen = new Set();
+    weeks.forEach((w)=>{
+      w.dates.forEach((date,i)=>{
+        BLOCKS.forEach((b)=>{
+          const daySlotKey = `${i}_${b.id}`;
+          const off = isOff(state.exceptions,"rbt",r.id,date,b.id);
+          if (off) { offSeen.add(date+"_"+b.id); return; }
+          if (r.avail[daySlotKey]) {
+            totalAvail++;
+            if (effectiveClient(state.recurringAssignments, state.overrides, date, i, b.id, r.id)) used++;
+          }
+        });
+      });
+    });
+    return {r, totalAvail, used, daysOff: offSeen.size};
+  }).sort((a,b)=>(b.totalAvail-b.used)-(a.totalAvail-a.used));
+  const rows = rowsData.map(({r,totalAvail,used,daysOff}) => `
+    <tr>
+      <td class="strong">${esc(r.name)}</td>
+      <td class="muted">${totalAvail}</td>
+      <td class="muted">${used}</td>
+      <td><span class="${totalAvail-used>0?"amber-strong":"dim"}">${totalAvail-used}</span></td>
+      <td class="muted">${daysOff || "—"}</td>
+    </tr>`).join("");
+  return `<div class="table-wrap"><table class="simple-table"><thead><tr><th>RBT</th><th>Working slots</th><th>Booked</th><th>Open</th><th>Days off</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+}
+
+function scheduleTabHtml() {
+  const weeks = buildWeeks();
+  let inner = "";
+  if (state.scheduleView === "board") {
+    inner = weeks.map((w) => `<div class="week-block"><div class="week-title">${formatWeekLabel(w.monday)}</div>${weekBoardHtml(w)}</div>`).join("");
+  } else if (state.scheduleView === "clients") {
+    inner = clientsSummaryHtml(weeks);
+  } else {
+    inner = idleSummaryHtml(weeks);
+  }
+  return `
+    <div class="card controls-card">
+      <div>
+        <label class="field-label">Week starting</label>
+        <input type="date" class="field-input" value="${state.weekStart}" onchange="setWeekStart(this.value)"/>
+      </div>
+      <div>
+        <label class="field-label">Weeks to show</label>
+        <input type="number" min="1" max="8" class="field-input narrow" value="${state.weeksToShow}" onchange="setWeeksToShow(this.value)"/>
+      </div>
+      <p class="hint push-right">Starts from the recurring pattern — override any single date right on its board.</p>
+    </div>
+    <div class="tab-row">
+      <button class="pill ${state.scheduleView==="board"?"active-dark":""}" onclick="setScheduleView('board')">Board</button>
+      <button class="pill ${state.scheduleView==="clients"?"active-dark":""}" onclick="setScheduleView('clients')">By client</button>
+      <button class="pill ${state.scheduleView==="idle"?"active-dark":""}" onclick="setScheduleView('idle')">Open capacity</button>
+    </div>
+    ${inner}
+    <p class="hint"><em>Amber dropdowns mean the recurring client is marked absent that day — pick a substitute or leave it open.</em></p>
+  `;
+}
+
+function appHtml() {
+  let body = "";
+  if (state.tab==="setup") body = setupTabHtml();
+  else if (state.tab==="recurring") body = recurringTabHtml();
+  else if (state.tab==="timeoff") body = timeoffTabHtml();
+  else body = scheduleTabHtml();
+
+  const saveLabel = state.saveStatus==="saving" ? "Saving…" : state.saveStatus==="saved" ? "Saved" : state.saveStatus==="error" ? "Auto-save unavailable" : "";
+
+  return `
+    <div class="page">
+      <div class="header-row">
+        <div>
+          <h1>RBT–Client Scheduler</h1>
+          <p class="subtitle">Recurring weekly pattern, projected out with days off and absences applied.</p>
+        </div>
+        <div class="header-actions">
+          <div class="save-status">${saveLabel}</div>
+          <div class="btn-row">
+            <button class="mini-btn" onclick="exportData()">Export</button>
+            <button class="mini-btn" onclick="document.getElementById('importFile').click()">Import</button>
+            <input type="file" id="importFile" accept="application/json" style="display:none" onchange="importFile(this.files[0])"/>
+          </div>
+        </div>
+      </div>
+      ${state.saveStatus==="error" ? `<div class="banner amber">Auto-save isn't sticking in this browser. Use <strong>Export</strong> before you close this, and <strong>Import</strong> to bring it back next time.</div>` : ""}
+      ${state.importError ? `<div class="banner rose">${esc(state.importError)}</div>` : ""}
+      <div class="tab-row main-tabs">
+        ${[["setup","Setup"],["recurring","Recurring pattern"],["timeoff","Time off"],["schedule","Schedule"]].map(([k,l])=>`<button class="pill ${state.tab===k?"active-teal":""}" onclick="setTab('${k}')">${l}</button>`).join("")}
+      </div>
+      ${body}
+    </div>
+  `;
+}
+
+function render() {
+  document.getElementById("app").innerHTML = appHtml();
+}
+
+function setTab(t) { state.tab = t; render(); }
+function setSetupView(v) { state.setupView = v; render(); }
+function setScheduleView(v) { state.scheduleView = v; render(); }
+function toggleExpand(kind, id) { const map = kind==="rbt"?state.expandedR:state.expandedC; map[id] = !map[id]; render(); }
+function toggleSlot(kind, id, slot) { const list = kind==="rbt"?state.rbts:state.clients; const p = list.find((x)=>x.id===id); if (p) p.avail[slot] = !p.avail[slot]; persistAndRender(); }
+function setAllAvail(kind, id, val) { const list = kind==="rbt"?state.rbts:state.clients; const p = list.find((x)=>x.id===id); if (p) ALL_SLOTS.forEach((s)=>p.avail[s]=val); persistAndRender(); }
+function renameElem(kind, id, name) { const list = kind==="rbt"?state.rbts:state.clients; const p = list.find((x)=>x.id===id); if (p) p.name = name; persistAndRender(); }
+function setSessions(id, val) { const c = state.clients.find((x)=>x.id===id); if (c) c.sessionsNeeded = Math.max(1, Math.min(15, Number(val)||1)); persistAndRender(); }
+function removePerson(kind, id) { if (kind==="rbt") state.rbts = state.rbts.filter((x)=>x.id!==id); else state.clients = state.clients.filter((x)=>x.id!==id); persistAndRender(); }
+function addRbt() { const id = "r_"+Date.now(); state.rbts.push({id, name:`RBT ${state.rbts.length+1}`, avail: fullAvailability()}); state.expandedR[id]=true; persistAndRender(); }
+function addClient() { const id = "c_"+Date.now(); state.clients.push({id, name:`Client ${state.clients.length+1}`, sessionsNeeded:3, avail: fullAvailability()}); state.expandedC[id]=true; persistAndRender(); }
+function setRecurring(slotKey, rbtId, clientId) {
+  const slotMap = {...(state.recurringAssignments[slotKey]||{})};
+  if (!clientId) delete slotMap[rbtId];
+  else { Object.keys(slotMap).forEach((other)=>{ if(other!==rbtId && slotMap[other]===clientId) delete slotMap[other]; }); slotMap[rbtId]=clientId; }
+  if (Object.keys(slotMap).length===0) delete state.recurringAssignments[slotKey]; else state.recurringAssignments[slotKey]=slotMap;
+  persistAndRender();
+}
+function handleAssign(date, dayIdx, blockId, rbtId, value) {
+  const key = `${date}_${blockId}_${rbtId}`;
+  if (value==="__reset__") delete state.overrides[key]; else state.overrides[key]=value;
+  persistAndRender();
+}
+function setToffField(field, value) { state.toff[field] = value; state.toff.error=""; render(); }
+function addException() {
+  if (!state.toff.person || !state.toff.date) { state.toff.error = "Pick a person and a date first."; render(); return; }
+  const [kind, personId] = state.toff.person.split(":");
+  state.exceptions.push({id:"e_"+Date.now(), kind, personId, date: state.toff.date, block: state.toff.block, note:(state.toff.note||"").trim()});
+  state.toff.note=""; state.toff.error="";
+  persistAndRender();
+}
+function removeException(id) { state.exceptions = state.exceptions.filter((e)=>e.id!==id); persistAndRender(); }
+function setWeekStart(v) { state.weekStart = mondayOf(v || todayISO()); persistAndRender(); }
+function setWeeksToShow(v) { state.weeksToShow = Math.max(1, Math.min(8, Number(v)||1)); persistAndRender(); }
+
+function persistAndRender() { scheduleSave(); render(); }
+
+let __saveTimer = null;
+function scheduleSave() {
+  state.saveStatus = "saving";
+  clearTimeout(__saveTimer);
+  __saveTimer = setTimeout(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({
+        rbts: state.rbts, clients: state.clients, recurringAssignments: state.recurringAssignments,
+        overrides: state.overrides, exceptions: state.exceptions, weekStart: state.weekStart, weeksToShow: state.weeksToShow
+      }));
+      state.saveStatus = "saved";
+    } catch (e) {
+      state.saveStatus = "error";
+    }
+    render();
+  }, 500);
+}
+
+function loadState() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const p = JSON.parse(raw);
+      if (p.rbts) state.rbts = p.rbts;
+      if (p.clients) state.clients = p.clients;
+      if (p.recurringAssignments) state.recurringAssignments = p.recurringAssignments;
+      if (p.overrides) state.overrides = p.overrides;
+      if (p.exceptions) state.exceptions = p.exceptions;
+      if (p.weekStart) state.weekStart = p.weekStart;
+      if (p.weeksToShow) state.weeksToShow = p.weeksToShow;
+    }
+  } catch (e) {}
+  render();
+}
+
+function exportData() {
+  const data = { rbts: state.rbts, clients: state.clients, recurringAssignments: state.recurringAssignments, overrides: state.overrides, exceptions: state.exceptions, weekStart: state.weekStart, weeksToShow: state.weeksToShow };
+  const blob = new Blob([JSON.stringify(data, null, 2)], {type:"application/json"});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url; a.download = `aba-schedule-${todayISO()}.json`;
+  document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+function importFile(file) {
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = (e) => {
+    try {
+      const data = JSON.parse(e.target.result);
+      if (!data || !Array.isArray(data.rbts) || !Array.isArray(data.clients)) throw new Error("shape");
+      state.rbts = data.rbts;
+      state.clients = data.clients;
+      state.recurringAssignments = data.recurringAssignments || {};
+      state.overrides = data.overrides || {};
+      state.exceptions = data.exceptions || [];
+      if (data.weekStart) state.weekStart = data.weekStart;
+      if (data.weeksToShow) state.weeksToShow = data.weeksToShow;
+      state.importError = "";
+      persistAndRender();
+    } catch (err) {
+      state.importError = "Couldn't read that file — make sure it's a backup exported from this tool.";
+      render();
+    }
+  };
+  reader.readAsText(file);
+}
+
+loadState();
+</script>
+</body>
 </html>
