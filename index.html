@@ -317,32 +317,32 @@ function buildWeeks() {
 function weekBoardHtml(w) {
   const headerDates = w.dates.map((date)=>`<th colspan="${BLOCKS.length}">${formatShort(date)}</th>`).join("");
   const subHeader = w.dates.map(()=>BLOCKS.map((b)=>`<th class="muted">${b.label}</th>`).join("")).join("");
-  const rows = state.rbts.map((r) => {
+  const rows = state.clients.map((c) => {
     let cells = "";
     w.dates.forEach((date, dayIdx) => {
       BLOCKS.forEach((b) => {
         const daySlotKey = `${dayIdx}_${b.id}`;
-        const rbtOff = isOff(state.exceptions, "rbt", r.id, date, b.id);
-        if (!r.avail[daySlotKey] || rbtOff) {
-          cells += `<td>${rbtOff ? '<span class="off-tag">off</span>' : '<span class="dim">—</span>'}</td>`;
+        const clientOff = isOff(state.exceptions, "client", c.id, date, b.id);
+        if (!c.avail[daySlotKey] || clientOff) {
+          cells += `<td>${clientOff ? '<span class="off-tag">off</span>' : '<span class="dim">—</span>'}</td>`;
           return;
         }
-        const currentClientId = effectiveClient(state.recurringAssignments, state.overrides, date, dayIdx, b.id, r.id);
-        const clientAbsent = currentClientId && isOff(state.exceptions, "client", currentClientId, date, b.id);
-        const options = state.clients.filter((c) => {
-          if (!c.avail[daySlotKey]) return false;
-          if (c.id === currentClientId) return true;
+        const currentRbtId = state.rbts.find((r) => effectiveClient(state.recurringAssignments, state.overrides, date, dayIdx, b.id, r.id) === c.id)?.id || "";
+        const rbtAbsent = currentRbtId && isOff(state.exceptions, "rbt", currentRbtId, date, b.id);
+        const options = state.rbts.filter((r) => {
+          if (!r.avail[daySlotKey]) return false;
+          if (r.id === currentRbtId) return true;
           if (!clientAllowsRbt(c, r.id)) return false;
-          if (isOff(state.exceptions, "client", c.id, date, b.id)) return false;
-          const bookedElsewhere = state.rbts.some((rr) => rr.id!==r.id && effectiveClient(state.recurringAssignments, state.overrides, date, dayIdx, b.id, rr.id) === c.id);
+          if (isOff(state.exceptions, "rbt", r.id, date, b.id)) return false;
+          const bookedElsewhere = state.clients.some((cc) => cc.id!==c.id && effectiveClient(state.recurringAssignments, state.overrides, date, dayIdx, b.id, r.id) === cc.id);
           return !bookedElsewhere;
         });
         const optHtml = `<option value="">open</option><option value="__reset__">↺ use recurring</option>` +
-          options.map((c)=>`<option value="${c.id}" ${c.id===currentClientId?"selected":""}>${esc(c.name)}${clientAbsent && c.id===currentClientId?" (absent)":""}</option>`).join("");
-        cells += `<td><select class="cell-select ${currentClientId ? (clientAbsent?"warn":"filled") : ""}" onchange="handleAssign('${date}',${dayIdx},'${b.id}','${r.id}', this.value)">${optHtml}</select></td>`;
+          options.map((r)=>`<option value="${r.id}" ${r.id===currentRbtId?"selected":""}>${esc(r.name)}${rbtAbsent && r.id===currentRbtId?" (out)":""}</option>`).join("");
+        cells += `<td><select class="cell-select ${currentRbtId ? (rbtAbsent?"warn":"filled") : ""}" onchange="handleAssign('${date}',${dayIdx},'${b.id}','${c.id}', this.value)">${optHtml}</select></td>`;
       });
     });
-    return `<tr><td class="sticky-col">${esc(r.name)}</td>${cells}</tr>`;
+    return `<tr><td class="sticky-col">${esc(c.name)}</td>${cells}</tr>`;
   }).join("");
   return `
     <div class="table-wrap">
@@ -430,7 +430,7 @@ function scheduleTabHtml() {
       <button class="pill ${state.scheduleView==="idle"?"active-dark":""}" onclick="setScheduleView('idle')">Open capacity</button>
     </div>
     ${inner}
-    <p class="hint"><em>Amber dropdowns mean the recurring client is marked absent that day — pick a substitute or leave it open.</em></p>
+    <p class="hint"><em>Amber dropdowns mean the currently assigned RBT is marked out that day — pick a substitute or leave it open.</em></p>
   `;
 }
 
@@ -499,9 +499,15 @@ function setRecurring(slotKey, rbtId, clientId) {
   if (Object.keys(slotMap).length===0) delete state.recurringAssignments[slotKey]; else state.recurringAssignments[slotKey]=slotMap;
   persistAndRender();
 }
-function handleAssign(date, dayIdx, blockId, rbtId, value) {
-  const key = `${date}_${blockId}_${rbtId}`;
-  if (value==="__reset__") delete state.overrides[key]; else state.overrides[key]=value;
+function handleAssign(date, dayIdx, blockId, clientId, rbtId) {
+  const prevRbtId = state.rbts.find((r) => effectiveClient(state.recurringAssignments, state.overrides, date, dayIdx, blockId, r.id) === clientId)?.id || "";
+  if (rbtId === "__reset__") {
+    if (prevRbtId) delete state.overrides[`${date}_${blockId}_${prevRbtId}`];
+    persistAndRender();
+    return;
+  }
+  if (prevRbtId && prevRbtId !== rbtId) state.overrides[`${date}_${blockId}_${prevRbtId}`] = "";
+  if (rbtId) state.overrides[`${date}_${blockId}_${rbtId}`] = clientId;
   persistAndRender();
 }
 function setToffField(field, value) { state.toff[field] = value; state.toff.error=""; render(); }
