@@ -45,8 +45,6 @@
   .icon-btn.danger:hover { color: var(--rose-strong); }
   .name-input { flex:1; min-width:60px; font-size:14px; font-weight:500; border:none; border-bottom:1px solid transparent; background:transparent; padding:2px 0; outline:none; color:#292524; }
   .name-input:focus { border-bottom-color:#d6d3d1; }
-  .num-input { width:44px; border:1px solid var(--border); border-radius:6px; padding:2px 4px; text-align:center; font-size:12px; }
-  .sessions-field { display:flex; align-items:center; gap:4px; font-size:12px; color: var(--muted); white-space:nowrap; }
   .muted-xs { font-size:11px; color: var(--faint); white-space:nowrap; }
   .avail-row { display:grid; grid-template-columns: 84px repeat(5, 42px); align-items:center; margin-bottom:4px; }
   .avail-header .avail-day-label { font-size:11px; font-weight:600; color: var(--muted); text-align:center; }
@@ -110,7 +108,7 @@ function esc(s) {
 }
 function fullAvailability() { const a = {}; ALL_SLOTS.forEach((s) => (a[s] = true)); return a; }
 function makeDefaultRbts() { return Array.from({ length: 13 }, (_, i) => ({ id: `r${i+1}`, name: `RBT ${i+1}`, avail: fullAvailability() })); }
-function makeDefaultClients() { return Array.from({ length: 20 }, (_, i) => ({ id: `c${i+1}`, name: `Client ${i+1}`, sessionsNeeded: 3, avail: fullAvailability(), team: [] })); }
+function makeDefaultClients() { return Array.from({ length: 20 }, (_, i) => ({ id: `c${i+1}`, name: `Client ${i+1}`, avail: fullAvailability(), team: [] })); }
 function countAvail(avail) { return ALL_SLOTS.filter((s) => avail[s]).length; }
 function slotLabel(slot) { const [dIdx, bId] = slot.split("_"); const block = BLOCKS.find((b) => b.id === bId); return `${DAYS[Number(dIdx)]} ${block.label}`; }
 
@@ -200,7 +198,6 @@ function personCardHtml(person, kind) {
       <div class="card-row">
         <button class="icon-btn" onclick="toggleExpand('${kind}','${person.id}')" aria-label="Expand">${expanded?"▾":"▸"}</button>
         <input class="name-input" value="${esc(person.name)}" onchange="renameElem('${kind}','${person.id}', this.value)" />
-        ${kind==="client" ? `<span class="sessions-field"><span>sessions/wk</span><input type="number" min="1" max="15" value="${person.sessionsNeeded}" onchange="setSessions('${person.id}', this.value)" class="num-input"/></span>` : ""}
         <span class="muted-xs">${availCount}/15 open</span>
         <button class="icon-btn danger" onclick="removePerson('${kind}','${person.id}')" aria-label="Remove">✕</button>
       </div>
@@ -209,12 +206,11 @@ function personCardHtml(person, kind) {
 }
 
 function setupTabHtml() {
-  const totalSessionsNeeded = state.clients.reduce((s,c)=>s+c.sessionsNeeded,0);
   const list = state.setupView==="rbts" ? state.rbts : state.clients;
   return `
     <div class="summary-row">
       <span>${state.rbts.length} RBTs</span>
-      <span>${state.clients.length} clients, ${totalSessionsNeeded} sessions/wk requested</span>
+      <span>${state.clients.length} clients</span>
     </div>
     <div class="tab-row">
       <button class="pill ${state.setupView==="rbts"?"active-dark":""}" onclick="setSetupView('rbts')">RBTs (${state.rbts.length})</button>
@@ -365,8 +361,7 @@ function clientsSummaryHtml(weeks) {
           });
         });
       });
-      const short = c.sessionsNeeded - placed;
-      return `<td><span class="${short>0?"amber-strong":"teal-strong"}">${placed}/${c.sessionsNeeded}</span></td>`;
+      return `<td><span class="teal-strong">${placed}</span></td>`;
     }).join("");
     return `<tr><td class="strong">${esc(c.name)}</td>${cells}</tr>`;
   }).join("");
@@ -480,7 +475,6 @@ function toggleExpand(kind, id) { const map = kind==="rbt"?state.expandedR:state
 function toggleSlot(kind, id, slot) { const list = kind==="rbt"?state.rbts:state.clients; const p = list.find((x)=>x.id===id); if (p) p.avail[slot] = !p.avail[slot]; persistAndRender(); }
 function setAllAvail(kind, id, val) { const list = kind==="rbt"?state.rbts:state.clients; const p = list.find((x)=>x.id===id); if (p) ALL_SLOTS.forEach((s)=>p.avail[s]=val); persistAndRender(); }
 function renameElem(kind, id, name) { const list = kind==="rbt"?state.rbts:state.clients; const p = list.find((x)=>x.id===id); if (p) p.name = name; persistAndRender(); }
-function setSessions(id, val) { const c = state.clients.find((x)=>x.id===id); if (c) c.sessionsNeeded = Math.max(1, Math.min(15, Number(val)||1)); persistAndRender(); }
 function toggleTeamMember(clientId, rbtId) {
   const c = state.clients.find((x)=>x.id===clientId);
   if (!c) return;
@@ -491,7 +485,7 @@ function toggleTeamMember(clientId, rbtId) {
 }
 function removePerson(kind, id) { if (kind==="rbt") state.rbts = state.rbts.filter((x)=>x.id!==id); else state.clients = state.clients.filter((x)=>x.id!==id); persistAndRender(); }
 function addRbt() { const id = "r_"+Date.now(); state.rbts.push({id, name:`RBT ${state.rbts.length+1}`, avail: fullAvailability()}); state.expandedR[id]=true; persistAndRender(); }
-function addClient() { const id = "c_"+Date.now(); state.clients.push({id, name:`Client ${state.clients.length+1}`, sessionsNeeded:3, avail: fullAvailability(), team: []}); state.expandedC[id]=true; persistAndRender(); }
+function addClient() { const id = "c_"+Date.now(); state.clients.push({id, name:`Client ${state.clients.length+1}`, avail: fullAvailability(), team: []}); state.expandedC[id]=true; persistAndRender(); }
 function setRecurring(slotKey, rbtId, clientId) {
   const slotMap = {...(state.recurringAssignments[slotKey]||{})};
   if (!clientId) delete slotMap[rbtId];
