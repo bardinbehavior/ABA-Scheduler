@@ -110,7 +110,7 @@ function esc(s) {
 }
 function fullAvailability() { const a = {}; ALL_SLOTS.forEach((s) => (a[s] = true)); return a; }
 function makeDefaultRbts() { return Array.from({ length: 13 }, (_, i) => ({ id: `r${i+1}`, name: `RBT ${i+1}`, avail: fullAvailability() })); }
-function makeDefaultClients() { return Array.from({ length: 20 }, (_, i) => ({ id: `c${i+1}`, name: `Client ${i+1}`, sessionsNeeded: 3, avail: fullAvailability() })); }
+function makeDefaultClients() { return Array.from({ length: 20 }, (_, i) => ({ id: `c${i+1}`, name: `Client ${i+1}`, sessionsNeeded: 3, avail: fullAvailability(), team: [] })); }
 function countAvail(avail) { return ALL_SLOTS.filter((s) => avail[s]).length; }
 function slotLabel(slot) { const [dIdx, bId] = slot.split("_"); const block = BLOCKS.find((b) => b.id === bId); return `${DAYS[Number(dIdx)]} ${block.label}`; }
 
@@ -129,6 +129,10 @@ function effectiveClient(recurringAssignments, overrides, date, dayIdx, blockId,
   const key = `${date}_${blockId}_${rbtId}`;
   if (Object.prototype.hasOwnProperty.call(overrides, key)) return overrides[key] || "";
   return recurringAssignments[`${dayIdx}_${blockId}`]?.[rbtId] || "";
+}
+function clientAllowsRbt(client, rbtId) {
+  const team = client.team || [];
+  return team.length === 0 || team.includes(rbtId);
 }
 
 let state = {
@@ -171,6 +175,22 @@ function availabilityGridHtml(kind, personId, avail) {
     </div>`;
 }
 
+function teamAssignmentHtml(client) {
+  const team = client.team || [];
+  const rows = state.rbts.map((r) => {
+    const checked = team.includes(r.id);
+    return `<label style="display:flex;align-items:center;gap:6px;font-size:12px;color:#44403c;padding:2px 0;cursor:pointer;">
+        <input type="checkbox" ${checked?"checked":""} onchange="toggleTeamMember('${client.id}','${r.id}')"/>
+        ${esc(r.name)}
+      </label>`;
+  }).join("");
+  return `
+    <div style="margin-top:12px;padding-top:12px;border-top:1px solid #f5f5f4;">
+      <div class="field-label" style="margin-bottom:6px;">Assigned team ${team.length ? `(${team.length} RBT${team.length===1?"":"s"} — only they can be scheduled for this client)` : "(none set — open to any available RBT)"}</div>
+      <div style="display:flex;flex-direction:column;gap:2px;max-height:160px;overflow-y:auto;">${rows || '<span class="hint">No RBTs set up yet.</span>'}</div>
+    </div>`;
+}
+
 function personCardHtml(person, kind) {
   const expandedMap = kind==="rbt" ? state.expandedR : state.expandedC;
   const expanded = !!expandedMap[person.id];
@@ -184,7 +204,7 @@ function personCardHtml(person, kind) {
         <span class="muted-xs">${availCount}/15 open</span>
         <button class="icon-btn danger" onclick="removePerson('${kind}','${person.id}')" aria-label="Remove">✕</button>
       </div>
-      ${expanded ? `<div class="card-expand">${availabilityGridHtml(kind, person.id, person.avail)}</div>` : ""}
+      ${expanded ? `<div class="card-expand">${availabilityGridHtml(kind, person.id, person.avail)}${kind==="client" ? teamAssignmentHtml(person) : ""}</div>` : ""}
     </div>`;
 }
 
@@ -202,7 +222,7 @@ function setupTabHtml() {
       <div class="spacer"></div>
       <button class="pill outline" onclick="${state.setupView==="rbts"?"addRbt()":"addClient()"}">+ Add ${state.setupView==="rbts"?"RBT":"client"}</button>
     </div>
-    <p class="hint">Everyone starts fully available on their usual weekly pattern. One-off days off or absences go in the Time off tab — this is just the recurring weekly template.</p>
+    <p class="hint">Everyone starts fully available on their usual weekly pattern. One-off days off or absences go in the Time off tab — this is just the recurring weekly template. Expand a client to assign their RBT team; once a client has a team, only those RBTs can be scheduled for them.</p>
     <div class="stack">${list.map((p)=>personCardHtml(p, state.setupView==="rbts"?"rbt":"client")).join("")}</div>
   `;
 }
@@ -216,7 +236,7 @@ function recurringTabHtml() {
       const currentClientId = state.recurringAssignments[slot]?.[r.id] || "";
       if (!available) return `<td class="dim">—</td>`;
       const usedElsewhere = Object.values(state.recurringAssignments[slot] || {});
-      const options = state.clients.filter((c) => c.avail[slot] && (c.id===currentClientId || !usedElsewhere.includes(c.id)));
+      const options = state.clients.filter((c) => c.avail[slot] && (c.id===currentClientId || (clientAllowsRbt(c, r.id) && !usedElsewhere.includes(c.id))));
       const optHtml = `<option value="">open</option>` + options.map((c)=>`<option value="${c.id}" ${c.id===currentClientId?"selected":""}>${esc(c.name)}</option>`).join("");
       return `<td><select class="cell-select ${currentClientId?"filled":""}" onchange="setRecurring('${slot}','${r.id}', this.value)">${optHtml}</select></td>`;
     }).join("");
@@ -311,8 +331,9 @@ function weekBoardHtml(w) {
         const clientAbsent = currentClientId && isOff(state.exceptions, "client", currentClientId, date, b.id);
         const options = state.clients.filter((c) => {
           if (!c.avail[daySlotKey]) return false;
-          if (c.id !== currentClientId && isOff(state.exceptions, "client", c.id, date, b.id)) return false;
           if (c.id === currentClientId) return true;
+          if (!clientAllowsRbt(c, r.id)) return false;
+          if (isOff(state.exceptions, "client", c.id, date, b.id)) return false;
           const bookedElsewhere = state.rbts.some((rr) => rr.id!==r.id && effectiveClient(state.recurringAssignments, state.overrides, date, dayIdx, b.id, rr.id) === c.id);
           return !bookedElsewhere;
         });
@@ -460,9 +481,17 @@ function toggleSlot(kind, id, slot) { const list = kind==="rbt"?state.rbts:state
 function setAllAvail(kind, id, val) { const list = kind==="rbt"?state.rbts:state.clients; const p = list.find((x)=>x.id===id); if (p) ALL_SLOTS.forEach((s)=>p.avail[s]=val); persistAndRender(); }
 function renameElem(kind, id, name) { const list = kind==="rbt"?state.rbts:state.clients; const p = list.find((x)=>x.id===id); if (p) p.name = name; persistAndRender(); }
 function setSessions(id, val) { const c = state.clients.find((x)=>x.id===id); if (c) c.sessionsNeeded = Math.max(1, Math.min(15, Number(val)||1)); persistAndRender(); }
+function toggleTeamMember(clientId, rbtId) {
+  const c = state.clients.find((x)=>x.id===clientId);
+  if (!c) return;
+  if (!c.team) c.team = [];
+  const idx = c.team.indexOf(rbtId);
+  if (idx === -1) c.team.push(rbtId); else c.team.splice(idx, 1);
+  persistAndRender();
+}
 function removePerson(kind, id) { if (kind==="rbt") state.rbts = state.rbts.filter((x)=>x.id!==id); else state.clients = state.clients.filter((x)=>x.id!==id); persistAndRender(); }
 function addRbt() { const id = "r_"+Date.now(); state.rbts.push({id, name:`RBT ${state.rbts.length+1}`, avail: fullAvailability()}); state.expandedR[id]=true; persistAndRender(); }
-function addClient() { const id = "c_"+Date.now(); state.clients.push({id, name:`Client ${state.clients.length+1}`, sessionsNeeded:3, avail: fullAvailability()}); state.expandedC[id]=true; persistAndRender(); }
+function addClient() { const id = "c_"+Date.now(); state.clients.push({id, name:`Client ${state.clients.length+1}`, sessionsNeeded:3, avail: fullAvailability(), team: []}); state.expandedC[id]=true; persistAndRender(); }
 function setRecurring(slotKey, rbtId, clientId) {
   const slotMap = {...(state.recurringAssignments[slotKey]||{})};
   if (!clientId) delete slotMap[rbtId];
