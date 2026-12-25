@@ -89,6 +89,11 @@
   .controls-card { display:flex; align-items:flex-end; gap:16px; padding:12px; margin-bottom:16px; flex-wrap:wrap; }
   .week-block { margin-bottom:24px; }
   .week-title { font-size:13px; font-weight:500; color:#44403c; margin-bottom:8px; }
+  .day-board td { text-align:left; white-space:normal; vertical-align:top; }
+  .day-cell { display:flex; flex-direction:column; gap:5px; min-width:170px; }
+  .block-row { display:flex; align-items:center; gap:6px; }
+  .block-label { font-size:10px; color: var(--faint); width:60px; flex-shrink:0; white-space:nowrap; }
+  .block-row .cell-select { flex:1; max-width:none; }
 </style>
 </head>
 <body>
@@ -144,6 +149,7 @@ let state = {
   tab: "setup",
   setupView: "rbts",
   scheduleView: "board",
+  scheduleFilter: "",
   expandedR: {},
   expandedC: {},
   saveStatus: "idle",
@@ -310,18 +316,28 @@ function buildWeeks() {
   });
 }
 
-function weekBoardHtml(w) {
-  const headerDates = w.dates.map((date)=>`<th colspan="${BLOCKS.length}">${formatShort(date)}</th>`).join("");
-  const subHeader = w.dates.map(()=>BLOCKS.map((b)=>`<th class="muted">${b.label}</th>`).join("")).join("");
-  const rows = state.clients.map((c) => {
-    let cells = "";
-    w.dates.forEach((date, dayIdx) => {
-      BLOCKS.forEach((b) => {
+function visibleScheduleClients(weeks) {
+  const filter = state.scheduleFilter;
+  if (!filter) return state.clients;
+  const [kind, id] = filter.split(":");
+  if (kind === "client") return state.clients.filter((c) => c.id === id);
+  if (kind === "rbt") {
+    return state.clients.filter((c) => weeks.some((w) => w.dates.some((date, dayIdx) =>
+      BLOCKS.some((b) => effectiveClient(state.recurringAssignments, state.overrides, date, dayIdx, b.id, id) === c.id)
+    )));
+  }
+  return state.clients;
+}
+
+function weekBoardHtml(w, clientsToShow) {
+  const headerDates = w.dates.map((date)=>`<th>${formatShort(date)}</th>`).join("");
+  const rows = clientsToShow.map((c) => {
+    const cells = w.dates.map((date, dayIdx) => {
+      const blockRows = BLOCKS.map((b) => {
         const daySlotKey = `${dayIdx}_${b.id}`;
         const clientOff = isOff(state.exceptions, "client", c.id, date, b.id);
         if (!c.avail[daySlotKey] || clientOff) {
-          cells += `<td>${clientOff ? '<span class="off-tag">off</span>' : '<span class="dim">—</span>'}</td>`;
-          return;
+          return `<div class="block-row"><span class="block-label">${b.label}</span>${clientOff ? '<span class="off-tag">off</span>' : '<span class="dim">—</span>'}</div>`;
         }
         const currentRbtId = state.rbts.find((r) => effectiveClient(state.recurringAssignments, state.overrides, date, dayIdx, b.id, r.id) === c.id)?.id || "";
         const rbtAbsent = currentRbtId && isOff(state.exceptions, "rbt", currentRbtId, date, b.id);
@@ -335,16 +351,17 @@ function weekBoardHtml(w) {
         });
         const optHtml = `<option value="">open</option><option value="__reset__">↺ use recurring</option>` +
           options.map((r)=>`<option value="${r.id}" ${r.id===currentRbtId?"selected":""}>${esc(r.name)}${rbtAbsent && r.id===currentRbtId?" (out)":""}</option>`).join("");
-        cells += `<td><select class="cell-select ${currentRbtId ? (rbtAbsent?"warn":"filled") : ""}" onchange="handleAssign('${date}',${dayIdx},'${b.id}','${c.id}', this.value)">${optHtml}</select></td>`;
-      });
-    });
+        return `<div class="block-row"><span class="block-label">${b.label}</span><select class="cell-select ${currentRbtId ? (rbtAbsent?"warn":"filled") : ""}" onchange="handleAssign('${date}',${dayIdx},'${b.id}','${c.id}', this.value)">${optHtml}</select></div>`;
+      }).join("");
+      return `<td><div class="day-cell">${blockRows}</div></td>`;
+    }).join("");
     return `<tr><td class="sticky-col">${esc(c.name)}</td>${cells}</tr>`;
   }).join("");
   return `
     <div class="table-wrap">
-      <table class="board-table">
-        <thead><tr><th class="sticky-col"></th>${headerDates}</tr><tr><th class="sticky-col"></th>${subHeader}</tr></thead>
-        <tbody>${rows}</tbody>
+      <table class="board-table day-board">
+        <thead><tr><th class="sticky-col"></th>${headerDates}</tr></thead>
+        <tbody>${rows || `<tr><td class="sticky-col"></td><td colspan="${w.dates.length}"><span class="hint">No schedules match that filter.</span></td></tr>`}</tbody>
       </table>
     </div>`;
 }
@@ -397,11 +414,18 @@ function idleSummaryHtml(weeks) {
   return `<div class="table-wrap"><table class="simple-table"><thead><tr><th>RBT</th><th>Working slots</th><th>Booked</th><th>Open</th><th>Days off</th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 
+function scheduleFilterOptionsHtml() {
+  return `<option value="" ${state.scheduleFilter===""?"selected":""}>All clients</option>` +
+    `<optgroup label="Staff">${state.rbts.map((r)=>`<option value="rbt:${r.id}" ${state.scheduleFilter==="rbt:"+r.id?"selected":""}>${esc(r.name)}</option>`).join("")}</optgroup>` +
+    `<optgroup label="Clients">${state.clients.map((c)=>`<option value="client:${c.id}" ${state.scheduleFilter==="client:"+c.id?"selected":""}>${esc(c.name)}</option>`).join("")}</optgroup>`;
+}
+
 function scheduleTabHtml() {
   const weeks = buildWeeks();
   let inner = "";
   if (state.scheduleView === "board") {
-    inner = weeks.map((w) => `<div class="week-block"><div class="week-title">${formatWeekLabel(w.monday)}</div>${weekBoardHtml(w)}</div>`).join("");
+    const clientsToShow = visibleScheduleClients(weeks);
+    inner = weeks.map((w) => `<div class="week-block"><div class="week-title">${formatWeekLabel(w.monday)}</div>${weekBoardHtml(w, clientsToShow)}</div>`).join("");
   } else if (state.scheduleView === "clients") {
     inner = clientsSummaryHtml(weeks);
   } else {
@@ -417,6 +441,11 @@ function scheduleTabHtml() {
         <label class="field-label">Weeks to show</label>
         <input type="number" min="1" max="8" class="field-input narrow" value="${state.weeksToShow}" onchange="setWeeksToShow(this.value)"/>
       </div>
+      ${state.scheduleView === "board" ? `
+      <div>
+        <label class="field-label">Show schedule for</label>
+        <select class="field-input" onchange="setScheduleFilter(this.value)">${scheduleFilterOptionsHtml()}</select>
+      </div>` : ""}
       <p class="hint push-right">Starts from the recurring pattern — override any single date right on its board.</p>
     </div>
     <div class="tab-row">
@@ -425,7 +454,7 @@ function scheduleTabHtml() {
       <button class="pill ${state.scheduleView==="idle"?"active-dark":""}" onclick="setScheduleView('idle')">Open capacity</button>
     </div>
     ${inner}
-    <p class="hint"><em>Amber dropdowns mean the currently assigned RBT is marked out that day — pick a substitute or leave it open.</em></p>
+    ${state.scheduleView === "board" ? `<p class="hint"><em>Amber dropdowns mean the currently assigned RBT is marked out that day — pick a substitute or leave it open.</em></p>` : ""}
   `;
 }
 
@@ -471,6 +500,7 @@ function render() {
 function setTab(t) { state.tab = t; render(); }
 function setSetupView(v) { state.setupView = v; render(); }
 function setScheduleView(v) { state.scheduleView = v; render(); }
+function setScheduleFilter(v) { state.scheduleFilter = v; render(); }
 function toggleExpand(kind, id) { const map = kind==="rbt"?state.expandedR:state.expandedC; map[id] = !map[id]; render(); }
 function toggleSlot(kind, id, slot) { const list = kind==="rbt"?state.rbts:state.clients; const p = list.find((x)=>x.id===id); if (p) p.avail[slot] = !p.avail[slot]; persistAndRender(); }
 function setAllAvail(kind, id, val) { const list = kind==="rbt"?state.rbts:state.clients; const p = list.find((x)=>x.id===id); if (p) ALL_SLOTS.forEach((s)=>p.avail[s]=val); persistAndRender(); }
