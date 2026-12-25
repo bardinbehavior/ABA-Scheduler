@@ -89,11 +89,27 @@
   .controls-card { display:flex; align-items:flex-end; gap:16px; padding:12px; margin-bottom:16px; flex-wrap:wrap; }
   .week-block { margin-bottom:24px; }
   .week-title { font-size:13px; font-weight:500; color:#44403c; margin-bottom:8px; }
-  .day-board td { text-align:left; white-space:normal; vertical-align:top; }
-  .day-cell { display:flex; flex-direction:column; gap:5px; min-width:170px; }
-  .block-row { display:flex; align-items:center; gap:6px; }
-  .block-label { font-size:10px; color: var(--faint); min-width:60px; max-width:90px; flex-shrink:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-  .block-row .cell-select { flex:1; max-width:none; }
+  .cal-wrap { background:#fff; border:1px solid var(--border); border-radius:10px; overflow:hidden; }
+  .cal-header-row { display:grid; grid-template-columns: 52px repeat(5, minmax(120px, 1fr)); border-bottom:1px solid var(--border); }
+  .cal-day-head { padding:8px 4px; text-align:center; font-size:12px; font-weight:500; color:#44403c; border-left:1px solid #f5f5f4; }
+  .cal-body-row { display:grid; grid-template-columns: 52px repeat(5, minmax(120px, 1fr)); overflow-x:auto; }
+  .cal-gutter { position:relative; border-right:1px solid var(--border); }
+  .cal-hour-label { position:absolute; left:0; right:4px; transform:translateY(-50%); font-size:10px; color:var(--faint); text-align:right; }
+  .cal-day-col { position:relative; border-left:1px solid #f5f5f4; background-image: repeating-linear-gradient(to bottom, #f5f5f4 0, #f5f5f4 1px, transparent 1px, transparent 52px); }
+  .cal-slot { position:absolute; left:2px; right:2px; display:flex; flex-wrap:wrap; align-content:flex-start; gap:3px; overflow-y:auto; padding:1px; }
+  .cal-entry { flex:0 0 auto; width:84px; border-radius:6px; padding:3px 5px; font-size:10px; overflow:hidden; border:1px solid; box-sizing:border-box; display:flex; flex-direction:column; gap:2px; }
+  .cal-entry.open { background:#f5f5f4; border-color:#d6d3d1; color:#78716c; }
+  .cal-entry.warn { border-color: var(--amber-border); }
+  .cal-entry.off { background:repeating-linear-gradient(45deg,#fafaf9,#fafaf9 4px,#f0f0ef 4px,#f0f0ef 8px); border-color:#e7e5e4; color:#a8a29e; justify-content:center; }
+  .cal-entry-name { font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; color:#1c1917; }
+  .cal-entry-select { width:100%; font-size:10px; border:none; background:transparent; padding:0; color:#44403c; }
+  .cal-check-groups { display:flex; gap:24px; flex-wrap:wrap; }
+  .cal-check-groups > div { flex:1; min-width:200px; }
+  .cal-check-group-head { display:flex; align-items:center; justify-content:space-between; margin-bottom:6px; }
+  .cal-check-list { display:flex; flex-direction:column; gap:3px; max-height:160px; overflow-y:auto; }
+  .cal-check-row { display:flex; align-items:center; gap:6px; font-size:12px; color:#44403c; cursor:pointer; padding:2px 0; }
+  .cal-swatch { width:10px; height:10px; border-radius:3px; flex-shrink:0; }
+  .cal-swatch.teal { background: var(--teal); }
 </style>
 </head>
 <body>
@@ -107,6 +123,15 @@ const BLOCKS = [
 ];
 const ALL_SLOTS = DAYS.flatMap((_, dIdx) => BLOCKS.map((b) => `${dIdx}_${b.id}`));
 const STORAGE_KEY = "aba-scheduler-state-v3";
+const BLOCK_TIMES = { b1: [510, 690], b2: [720, 900], b3: [900, 1080] };
+const CAL_START_MIN = 480;
+const CAL_END_MIN = 1080;
+const CAL_HEIGHT_PX = 520;
+const RBT_COLORS = ["#2563eb","#d97706","#059669","#dc2626","#7c3aed","#0891b2","#be185d","#65a30d","#ea580c","#4338ca","#0d9488","#c026d3"];
+function rbtColor(rbtId) {
+  const idx = state.rbts.findIndex((r) => r.id === rbtId);
+  return idx === -1 ? "#78716c" : RBT_COLORS[idx % RBT_COLORS.length];
+}
 
 function esc(s) {
   return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));
@@ -149,7 +174,7 @@ let state = {
   tab: "setup",
   setupView: "rbts",
   scheduleView: "board",
-  scheduleFilter: "",
+  scheduleSelected: {},
   expandedR: {},
   expandedC: {},
   saveStatus: "idle",
@@ -316,63 +341,77 @@ function buildWeeks() {
   });
 }
 
-function visibleScheduleClients(weeks) {
-  const filter = state.scheduleFilter;
-  if (!filter) return state.clients;
-  const [kind, id] = filter.split(":");
-  if (kind === "client") return state.clients.filter((c) => c.id === id);
-  if (kind === "rbt") {
-    return state.clients.filter((c) => weeks.some((w) => w.dates.some((date, dayIdx) =>
-      BLOCKS.some((b) => effectiveClient(state.recurringAssignments, state.overrides, date, dayIdx, b.id, id) === c.id)
-    )));
-  }
-  return state.clients;
+function entryShouldShow(client, currentRbtId) {
+  if (isScheduleSelected("client", client.id)) return true;
+  return !!currentRbtId && isScheduleSelected("rbt", currentRbtId);
 }
 
-function weekBoardHtml(w, clientsToShow) {
-  const headerDates = w.dates.map((date)=>`<th>${formatShort(date)}</th>`).join("");
-  if (clientsToShow.length === 0) {
-    return `
-      <div class="table-wrap">
-        <table class="board-table day-board">
-          <thead><tr><th class="sticky-col"></th>${headerDates}</tr></thead>
-          <tbody><tr><td class="sticky-col"></td><td colspan="${w.dates.length}"><span class="hint">No schedules match that filter.</span></td></tr></tbody>
-        </table>
-      </div>`;
+function calEntryHtml(c, b, date, dayIdx, daySlotKey) {
+  const clientOff = isOff(state.exceptions, "client", c.id, date, b.id);
+  if (clientOff) {
+    return `<div class="cal-entry off"><span class="cal-entry-name">${esc(c.name)}</span><span class="off-tag">off</span></div>`;
   }
-  const rows = BLOCKS.map((b) => {
-    const cells = w.dates.map((date, dayIdx) => {
+  const currentRbtId = state.rbts.find((r) => effectiveClient(state.recurringAssignments, state.overrides, date, dayIdx, b.id, r.id) === c.id)?.id || "";
+  const rbtAbsent = currentRbtId && isOff(state.exceptions, "rbt", currentRbtId, date, b.id);
+  const options = state.rbts.filter((r) => {
+    if (!r.avail[daySlotKey]) return false;
+    if (r.id === currentRbtId) return true;
+    if (!clientAllowsRbt(c, r.id)) return false;
+    if (isOff(state.exceptions, "rbt", r.id, date, b.id)) return false;
+    const bookedElsewhere = state.clients.some((cc) => cc.id!==c.id && effectiveClient(state.recurringAssignments, state.overrides, date, dayIdx, b.id, r.id) === cc.id);
+    return !bookedElsewhere;
+  });
+  const optHtml = `<option value="">open</option><option value="__reset__">↺ use recurring</option>` +
+    options.map((r)=>`<option value="${r.id}" ${r.id===currentRbtId?"selected":""}>${esc(r.name)}${rbtAbsent && r.id===currentRbtId?" (out)":""}</option>`).join("");
+  const color = currentRbtId ? rbtColor(currentRbtId) : null;
+  const style = color ? `background:color-mix(in srgb, ${color} 16%, white);border-color:${color};` : "";
+  return `<div class="cal-entry ${color ? (rbtAbsent?"warn":"") : "open"}" style="${style}">
+      <span class="cal-entry-name">${esc(c.name)}${rbtAbsent?" (out)":""}</span>
+      <select class="cal-entry-select" onchange="handleAssign('${date}',${dayIdx},'${b.id}','${c.id}', this.value)">${optHtml}</select>
+    </div>`;
+}
+
+function weekBoardHtml(w) {
+  const anySelected = state.clients.some((c)=>isScheduleSelected("client",c.id)) || state.rbts.some((r)=>isScheduleSelected("rbt",r.id));
+  if (!anySelected) {
+    return `<div class="card"><p class="hint" style="padding:16px;">Nothing checked in "Staff / Client Calendar" below — pick at least one to show their schedule.</p></div>`;
+  }
+  const hourMarks = [];
+  for (let m = CAL_START_MIN; m <= CAL_END_MIN; m += 60) {
+    const h = Math.floor(m / 60);
+    const label = h === 12 ? "12pm" : h > 12 ? `${h-12}pm` : `${h}am`;
+    hourMarks.push({ label, top: ((m - CAL_START_MIN) / (CAL_END_MIN - CAL_START_MIN)) * 100 });
+  }
+  const gutter = `<div class="cal-gutter" style="height:${CAL_HEIGHT_PX}px;">${hourMarks.map((h)=>`<span class="cal-hour-label" style="top:${h.top}%;">${h.label}</span>`).join("")}</div>`;
+  const dayCols = w.dates.map((date, dayIdx) => {
+    const slots = BLOCKS.map((b) => {
       const daySlotKey = `${dayIdx}_${b.id}`;
-      const entries = clientsToShow.filter((c) => c.avail[daySlotKey]).map((c) => {
-        const clientOff = isOff(state.exceptions, "client", c.id, date, b.id);
-        if (clientOff) {
-          return `<div class="block-row"><span class="block-label">${esc(c.name)}</span><span class="off-tag">off</span></div>`;
-        }
-        const currentRbtId = state.rbts.find((r) => effectiveClient(state.recurringAssignments, state.overrides, date, dayIdx, b.id, r.id) === c.id)?.id || "";
-        const rbtAbsent = currentRbtId && isOff(state.exceptions, "rbt", currentRbtId, date, b.id);
-        const options = state.rbts.filter((r) => {
-          if (!r.avail[daySlotKey]) return false;
-          if (r.id === currentRbtId) return true;
-          if (!clientAllowsRbt(c, r.id)) return false;
-          if (isOff(state.exceptions, "rbt", r.id, date, b.id)) return false;
-          const bookedElsewhere = state.clients.some((cc) => cc.id!==c.id && effectiveClient(state.recurringAssignments, state.overrides, date, dayIdx, b.id, r.id) === cc.id);
-          return !bookedElsewhere;
-        });
-        const optHtml = `<option value="">open</option><option value="__reset__">↺ use recurring</option>` +
-          options.map((r)=>`<option value="${r.id}" ${r.id===currentRbtId?"selected":""}>${esc(r.name)}${rbtAbsent && r.id===currentRbtId?" (out)":""}</option>`).join("");
-        return `<div class="block-row"><span class="block-label">${esc(c.name)}</span><select class="cell-select ${currentRbtId ? (rbtAbsent?"warn":"filled") : ""}" onchange="handleAssign('${date}',${dayIdx},'${b.id}','${c.id}', this.value)">${optHtml}</select></div>`;
-      });
-      const cellContent = entries.length ? entries.join("") : `<span class="dim">—</span>`;
-      return `<td><div class="day-cell">${cellContent}</div></td>`;
+      const entries = state.clients
+        .filter((c) => c.avail[daySlotKey])
+        .map((c) => {
+          const currentRbtId = state.rbts.find((r) => effectiveClient(state.recurringAssignments, state.overrides, date, dayIdx, b.id, r.id) === c.id)?.id || "";
+          return { c, currentRbtId };
+        })
+        .filter(({c, currentRbtId}) => entryShouldShow(c, currentRbtId))
+        .map(({c}) => calEntryHtml(c, b, date, dayIdx, daySlotKey));
+      if (entries.length === 0) return "";
+      const [startMin, endMin] = BLOCK_TIMES[b.id];
+      const top = ((startMin - CAL_START_MIN) / (CAL_END_MIN - CAL_START_MIN)) * 100;
+      const height = ((endMin - startMin) / (CAL_END_MIN - CAL_START_MIN)) * 100;
+      return `<div class="cal-slot" style="top:${top}%;height:${height}%;">${entries.join("")}</div>`;
     }).join("");
-    return `<tr><td class="sticky-col">${b.label}</td>${cells}</tr>`;
+    return `<div class="cal-day-col" style="height:${CAL_HEIGHT_PX}px;">${slots}</div>`;
   }).join("");
   return `
-    <div class="table-wrap">
-      <table class="board-table day-board">
-        <thead><tr><th class="sticky-col"></th>${headerDates}</tr></thead>
-        <tbody>${rows}</tbody>
-      </table>
+    <div class="cal-wrap">
+      <div class="cal-header-row">
+        <div class="cal-gutter-cell"></div>
+        ${w.dates.map((date)=>`<div class="cal-day-head">${formatShort(date)}</div>`).join("")}
+      </div>
+      <div class="cal-body-row">
+        ${gutter}
+        ${dayCols}
+      </div>
     </div>`;
 }
 
@@ -424,18 +463,45 @@ function idleSummaryHtml(weeks) {
   return `<div class="table-wrap"><table class="simple-table"><thead><tr><th>RBT</th><th>Working slots</th><th>Booked</th><th>Open</th><th>Days off</th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 
-function scheduleFilterOptionsHtml() {
-  return `<option value="" ${state.scheduleFilter===""?"selected":""}>All clients</option>` +
-    `<optgroup label="Staff">${state.rbts.map((r)=>`<option value="rbt:${r.id}" ${state.scheduleFilter==="rbt:"+r.id?"selected":""}>${esc(r.name)}</option>`).join("")}</optgroup>` +
-    `<optgroup label="Clients">${state.clients.map((c)=>`<option value="client:${c.id}" ${state.scheduleFilter==="client:"+c.id?"selected":""}>${esc(c.name)}</option>`).join("")}</optgroup>`;
+function scheduleChecklistHtml() {
+  const rbtRows = state.rbts.map((r) => `
+    <label class="cal-check-row">
+      <input type="checkbox" ${isScheduleSelected("rbt",r.id)?"checked":""} onchange="toggleScheduleSelect('rbt','${r.id}')"/>
+      <span class="cal-swatch" style="background:${rbtColor(r.id)};"></span>
+      <span>${esc(r.name)}</span>
+    </label>`).join("");
+  const clientRows = state.clients.map((c) => `
+    <label class="cal-check-row">
+      <input type="checkbox" ${isScheduleSelected("client",c.id)?"checked":""} onchange="toggleScheduleSelect('client','${c.id}')"/>
+      <span class="cal-swatch teal"></span>
+      <span>${esc(c.name)}</span>
+    </label>`).join("");
+  return `
+    <div class="card" style="padding:14px;margin-bottom:16px;">
+      <div class="cal-check-groups">
+        <div>
+          <div class="cal-check-group-head">
+            <span class="field-label" style="margin:0;">Staff</span>
+            <span class="btn-row"><button class="link-btn teal" onclick="setAllScheduleSelect('rbt',true)">All</button><button class="link-btn" onclick="setAllScheduleSelect('rbt',false)">None</button></span>
+          </div>
+          <div class="cal-check-list">${rbtRows}</div>
+        </div>
+        <div>
+          <div class="cal-check-group-head">
+            <span class="field-label" style="margin:0;">Clients</span>
+            <span class="btn-row"><button class="link-btn teal" onclick="setAllScheduleSelect('client',true)">All</button><button class="link-btn" onclick="setAllScheduleSelect('client',false)">None</button></span>
+          </div>
+          <div class="cal-check-list">${clientRows}</div>
+        </div>
+      </div>
+    </div>`;
 }
 
 function scheduleTabHtml() {
   const weeks = buildWeeks();
   let inner = "";
   if (state.scheduleView === "board") {
-    const clientsToShow = visibleScheduleClients(weeks);
-    inner = weeks.map((w) => `<div class="week-block"><div class="week-title">${formatWeekLabel(w.monday)}</div>${weekBoardHtml(w, clientsToShow)}</div>`).join("");
+    inner = weeks.map((w) => `<div class="week-block"><div class="week-title">${formatWeekLabel(w.monday)}</div>${weekBoardHtml(w)}</div>`).join("");
   } else if (state.scheduleView === "clients") {
     inner = clientsSummaryHtml(weeks);
   } else {
@@ -451,11 +517,6 @@ function scheduleTabHtml() {
         <label class="field-label">Weeks to show</label>
         <input type="number" min="1" max="8" class="field-input narrow" value="${state.weeksToShow}" onchange="setWeeksToShow(this.value)"/>
       </div>
-      ${state.scheduleView === "board" ? `
-      <div>
-        <label class="field-label">Show schedule for</label>
-        <select class="field-input" onchange="setScheduleFilter(this.value)">${scheduleFilterOptionsHtml()}</select>
-      </div>` : ""}
       <p class="hint push-right">Starts from the recurring pattern — override any single date right on its board.</p>
     </div>
     <div class="tab-row">
@@ -463,8 +524,9 @@ function scheduleTabHtml() {
       <button class="pill ${state.scheduleView==="clients"?"active-dark":""}" onclick="setScheduleView('clients')">By client</button>
       <button class="pill ${state.scheduleView==="idle"?"active-dark":""}" onclick="setScheduleView('idle')">Open capacity</button>
     </div>
+    ${state.scheduleView === "board" ? scheduleChecklistHtml() : ""}
     ${inner}
-    ${state.scheduleView === "board" ? `<p class="hint"><em>Amber dropdowns mean the currently assigned RBT is marked out that day — pick a substitute or leave it open.</em></p>` : ""}
+    ${state.scheduleView === "board" ? `<p class="hint"><em>Color shows the assigned RBT; gray means open. Amber means the assigned RBT is marked out that day.</em></p>` : ""}
   `;
 }
 
@@ -510,7 +572,20 @@ function render() {
 function setTab(t) { state.tab = t; render(); }
 function setSetupView(v) { state.setupView = v; render(); }
 function setScheduleView(v) { state.scheduleView = v; render(); }
-function setScheduleFilter(v) { state.scheduleFilter = v; render(); }
+function isScheduleSelected(kind, id) {
+  const key = `${kind}:${id}`;
+  if (Object.prototype.hasOwnProperty.call(state.scheduleSelected, key)) return state.scheduleSelected[key];
+  return kind === "client";
+}
+function toggleScheduleSelect(kind, id) {
+  state.scheduleSelected[`${kind}:${id}`] = !isScheduleSelected(kind, id);
+  render();
+}
+function setAllScheduleSelect(kind, val) {
+  const list = kind === "rbt" ? state.rbts : state.clients;
+  list.forEach((p) => { state.scheduleSelected[`${kind}:${p.id}`] = val; });
+  render();
+}
 function toggleExpand(kind, id) { const map = kind==="rbt"?state.expandedR:state.expandedC; map[id] = !map[id]; render(); }
 function toggleSlot(kind, id, slot) { const list = kind==="rbt"?state.rbts:state.clients; const p = list.find((x)=>x.id===id); if (p) p.avail[slot] = !p.avail[slot]; persistAndRender(); }
 function setAllAvail(kind, id, val) { const list = kind==="rbt"?state.rbts:state.clients; const p = list.find((x)=>x.id===id); if (p) ALL_SLOTS.forEach((s)=>p.avail[s]=val); persistAndRender(); }
